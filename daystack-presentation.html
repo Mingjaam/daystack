@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DayStack 발표 자료</title>
+  <style>
+    :root {
+      --ink: #312a31;
+      --muted: #82737d;
+      --paper: #fff8ee;
+      --cream: #fff0df;
+      --mint: #cfeee3;
+      --mint-deep: #86bea8;
+      --pink: #f6ccd7;
+      --pink-deep: #f1647d;
+      --amber: #ffbd63;
+      --line: rgba(255, 255, 255, 0.76);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+      color: var(--ink);
+      background: #eadfd7;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+    }
+
+    .deck {
+      display: grid;
+      gap: 24px;
+      padding: 24px;
+    }
+
+    .slide {
+      position: relative;
+      width: min(1280px, 100%);
+      aspect-ratio: 16 / 9;
+      margin: 0 auto;
+      overflow: hidden;
+      border-radius: 28px;
+      background:
+        linear-gradient(135deg, rgba(255, 246, 237, 0.94) 0%, rgba(255, 250, 241, 0.92) 48%, rgba(232, 248, 239, 0.94) 100%),
+        url("assets/generated-app-paper-background.png");
+      background-size: cover, 720px auto;
+      box-shadow: 0 28px 74px rgba(62, 46, 52, 0.16);
+      page-break-after: always;
+    }
+
+    .slide::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      opacity: 0.32;
+      background-image:
+        linear-gradient(90deg, rgba(70, 54, 60, 0.055) 1px, transparent 1px),
+        linear-gradient(rgba(70, 54, 60, 0.040) 1px, transparent 1px);
+      background-size: 38px 38px;
+      pointer-events: none;
+      mask-image: linear-gradient(180deg, black 0%, transparent 84%);
+    }
+
+    .content {
+      position: relative;
+      z-index: 1;
+      height: 100%;
+      padding: 64px 72px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .kicker {
+      color: var(--pink-deep);
+      font-size: 17px;
+      font-weight: 1000;
+      letter-spacing: 0;
+      text-transform: uppercase;
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+      letter-spacing: 0;
+      word-break: keep-all;
+    }
+
+    h1 {
+      margin-top: 18px;
+      font-size: 104px;
+      line-height: 0.94;
+      font-weight: 1000;
+    }
+
+    h2 {
+      margin-top: 14px;
+      max-width: 870px;
+      font-size: 58px;
+      line-height: 1.04;
+      font-weight: 1000;
+    }
+
+    .lead {
+      max-width: 760px;
+      margin-top: 24px;
+      color: rgba(49, 42, 49, 0.70);
+      font-size: 26px;
+      line-height: 1.46;
+      font-weight: 760;
+    }
+
+    .cover {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 40px;
+      align-items: center;
+    }
+
+    .cover .content {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 46px;
+      align-items: center;
+    }
+
+    .phone {
+      justify-self: center;
+      width: 360px;
+      padding: 12px;
+      border-radius: 44px;
+      background: rgba(255, 255, 255, 0.58);
+      border: 1px solid var(--line);
+      box-shadow: 0 24px 60px rgba(75, 54, 62, 0.16);
+      transform: rotate(2deg);
+    }
+
+    .phone img {
+      display: block;
+      width: 100%;
+      border-radius: 34px;
+    }
+
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 34px;
+    }
+
+    .pill {
+      padding: 11px 14px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.58);
+      border: 1px solid var(--line);
+      font-size: 15px;
+      font-weight: 900;
+      color: rgba(49, 42, 49, 0.76);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+      margin-top: 34px;
+    }
+
+    .grid.two {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .card {
+      padding: 26px;
+      border-radius: 24px;
+      background: rgba(255, 255, 255, 0.54);
+      border: 1px solid var(--line);
+      box-shadow: 0 18px 44px rgba(70, 52, 60, 0.08);
+    }
+
+    .card strong {
+      display: block;
+      margin-bottom: 12px;
+      color: var(--ink);
+      font-size: 28px;
+      line-height: 1.08;
+      font-weight: 1000;
+    }
+
+    .card span,
+    .card p,
+    li {
+      color: var(--muted);
+      font-size: 20px;
+      line-height: 1.46;
+      font-weight: 760;
+      word-break: keep-all;
+    }
+
+    .number {
+      display: grid;
+      place-items: center;
+      width: 48px;
+      height: 48px;
+      margin-bottom: 18px;
+      border-radius: 18px;
+      color: white;
+      background: linear-gradient(135deg, var(--pink-deep), var(--amber));
+      font-size: 22px;
+      font-weight: 1000;
+    }
+
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 34px;
+    }
+
+    .flow .card {
+      min-height: 208px;
+      padding: 22px;
+    }
+
+    .shot-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 22px;
+      margin-top: 26px;
+      align-items: start;
+    }
+
+    .shot {
+      overflow: hidden;
+      border-radius: 28px;
+      background: rgba(255, 255, 255, 0.54);
+      border: 1px solid var(--line);
+      box-shadow: 0 18px 44px rgba(70, 52, 60, 0.10);
+    }
+
+    .shot img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 9 / 14;
+      object-fit: cover;
+      object-position: top center;
+    }
+
+    .shot b {
+      display: block;
+      padding: 14px 16px 16px;
+      font-size: 19px;
+      font-weight: 1000;
+    }
+
+    .split {
+      display: grid;
+      grid-template-columns: 0.9fr 1.1fr;
+      gap: 26px;
+      align-items: stretch;
+      margin-top: 32px;
+    }
+
+    .diagram {
+      display: grid;
+      gap: 12px;
+    }
+
+    .pipe {
+      padding: 18px 20px;
+      border-radius: 18px;
+      background: rgba(207, 238, 227, 0.54);
+      border: 1px solid rgba(255, 255, 255, 0.70);
+      font-size: 20px;
+      font-weight: 900;
+    }
+
+    ul {
+      margin: 28px 0 0;
+      padding-left: 24px;
+      display: grid;
+      gap: 14px;
+    }
+
+    .big-quote {
+      margin: auto 0;
+      max-width: 980px;
+      font-size: 70px;
+      line-height: 1.08;
+      font-weight: 1000;
+    }
+
+    .footer {
+      position: absolute;
+      left: 72px;
+      right: 72px;
+      bottom: 34px;
+      display: flex;
+      justify-content: space-between;
+      color: rgba(49, 42, 49, 0.42);
+      font-size: 14px;
+      font-weight: 900;
+    }
+
+    @page {
+      size: 16in 9in;
+      margin: 0;
+    }
+
+    @media print {
+      body {
+        background: white;
+      }
+
+      .deck {
+        display: block;
+        padding: 0;
+      }
+
+      .slide {
+        width: 16in;
+        height: 9in;
+        border-radius: 0;
+        box-shadow: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="deck">
+    <section class="slide cover">
+      <div class="content">
+        <div>
+          <span class="kicker">AI Startup Project</span>
+          <h1>DayStack</h1>
+          <p class="lead">사진 속 사물을 AI 스티커로 오려내고, 오늘의 캘린더에 물리 효과로 쌓는 visual diary 앱.</p>
+          <div class="pills">
+            <span class="pill">iOS App</span>
+            <span class="pill">Core ML 내장 AI</span>
+            <span class="pill">SpriteKit Physics</span>
+          </div>
+        </div>
+        <figure class="phone">
+          <img src="daystack-release-reset-after-physics.png" alt="DayStack 오늘 화면" />
+        </figure>
+      </div>
+      <div class="footer"><span>DayStack</span><span>01</span></div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <span class="kicker">Problem</span>
+        <h2>사진은 많은데, 하루의 기억은 정리되지 않는다.</h2>
+        <div class="grid">
+          <article class="card"><strong>기록 부담</strong><span>캘린더와 다이어리는 매일 텍스트를 써야 해서 지속하기 어렵습니다.</span></article>
+          <article class="card"><strong>사진 과잉</strong><span>사진첩에는 하루의 흔적이 쌓이지만 다시 보기 좋은 기록으로 정리되지 않습니다.</span></article>
+          <article class="card"><strong>재미 부족</strong><span>기존 기록 도구는 효율적이지만 만지는 재미와 감정적 만족이 약합니다.</span></article>
+        </div>
+      </div>
+      <div class="footer"><span>문제 정의</span><span>02</span></div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <span class="kicker">Solution</span>
+        <h2>오늘의 물건만 오려서 스티커로 쌓는다.</h2>
+        <p class="lead">DayStack은 사용자가 사진 한 장을 넣으면 AI가 객체를 분리하고, 선택한 스티커를 오늘 캔버스에 떨어뜨립니다.</p>
+        <div class="grid">
+          <article class="card"><div class="number">1</div><strong>촬영</strong><span>카메라 또는 앨범에서 사진을 선택합니다.</span></article>
+          <article class="card"><div class="number">2</div><strong>누끼</strong><span>AI가 객체 후보를 마스크로 분리합니다.</span></article>
+          <article class="card"><div class="number">3</div><strong>기록</strong><span>스티커가 물리 효과로 쌓이고 날짜별로 저장됩니다.</span></article>
+        </div>
+      </div>
+      <div class="footer"><span>서비스 한 줄 소개</span><span>03</span></div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <span class="kicker">Target</span>
+        <h2>텍스트보다 이미지로 하루를 남기고 싶은 사용자.</h2>
+        <div class="grid">
+          <article class="card"><strong>대학생</strong><span>카페, 수업, 작업물, 소품처럼 하루를 상징하는 물건을 가볍게 저장합니다.</span></article>
+          <article class="card"><strong>직장인</strong><span>긴 기록 없이 오늘의 루틴과 소비, 장소를 시각적으로 모읍니다.</span></article>
+          <article class="card"><strong>꾸미기 사용자</strong><span>다이어리와 사진 꾸미기를 좋아하는 사용자에게 귀여운 상호작용을 제공합니다.</span></article>
+        </div>
+      </div>
+      <div class="footer"><span>핵심 사용자</span><span>04</span></div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <span class="kicker">Core Features</span>
+        <h2>과제 조건을 만족하는 실제 작동 AI 기능.</h2>
+        <div class="grid two">
+          <article class="card"><strong>Core ML 객체 세그멘테이션</strong><span>앱 번들에 포함된 모델이 사진 속 객체 후보와 마스크를 생성합니다.</span></article>
+          <article class="card"><strong>스티커 렌더링</strong><span>투명 PNG, 흰색 외곽선, 부드러운 그림자를 합성해 die-cut 스티커 느낌을 만듭니다.</span></article>
+          <article class="card"><strong>물리 캔버스</strong><span>SpriteKit으로 낙하, 충돌, 회전, 드래그를 처리합니다.</span></article>
+          <article class="card"><strong>기울기 중력</strong><span>CoreMotion으로 휴대폰 기울기를 SpriteKit 중력 방향에 반영합니다.</span></article>
+        </div>
+      </div>
+      <div class="footer"><span>핵심 기능</span><span>05</span></div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <span class="kicker">Product Screens</span>
+        <h2>실제 구현 화면</h2>
+        <div class="shot-row">
+          <article class="shot"><img src="daystack-ai-selection-check-fixed.png" alt="스티커 선택 화면" /><b>AI 스티커 선택</b></article>
+          <article class="shot"><img src="daystack-ai-autodrop-today-current.png" alt="오늘 화면" /><b>오늘 물리 캔버스</b></article>
+          <article class="shot"><img src="daystack-day-detail-17e-localized.png" alt="날짜 상세 화면" /><b>날짜 상세 저장</b></article>
+        </div>
+      </div>
+      <div class="footer"><span>앱 화면 구성</span><span>06</span></div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <span class="kicker">AI Architecture</span>
+        <h2>서버 AI 없이 앱 안에서 끝나는 스티커 생성.</h2>
+        <div class="split">
+          <div class="diagram">
+            <div class="pipe">사진 입력</div>
+            <div class="pipe">Core ML / Vision 추론</div>
+            <div class="pipe">객체 마스크 병합</div>
+            <div class="pipe">방향 보정과 crop</div>
+            <div class="pipe">흰색 테두리 PNG 생성</div>
+          </div>
+          <article class="card">
+            <strong>모델 구성</strong>
+            <ul>
+              <li>YOLO11n segmentation `.mlpackage`</li>
+              <li>DETR semantic segmentation `.mlpackage`</li>
+              <li>DeepLabV3 `.mlmodel`</li>
+              <li>Vision foreground instance mask 보조</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+      <div class="footer"><span>AI 구조</span><span>07</span></div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <span class="kicker">Technical Stack</span>
+        <h2>앱 구현 기술</h2>
+        <div class="grid two">
+          <article class="card"><strong>SwiftUI</strong><span>Today, Calendar, Add Flow, Detail 화면과 상태 관리.</span></article>
+          <article class="card"><strong>Core Image</strong><span>마스크 후처리, alpha matte, 외곽선과 그림자 합성.</span></article>
+          <article class="card"><strong>SpriteKit</strong><span>스티커 낙하, 충돌, 드래그, 물리 바디 최적화.</span></article>
+          <article class="card"><strong>FileManager + JSON</strong><span>스티커 PNG와 날짜별 위치, 회전, 스케일 메타데이터 저장.</span></article>
+        </div>
+      </div>
+      <div class="footer"><span>기술 스택</span><span>08</span></div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <span class="kicker">Differentiation</span>
+        <h2>다이어리지만, 쓰는 앱이 아니라 쌓는 앱.</h2>
+        <div class="grid">
+          <article class="card"><strong>낮은 진입 장벽</strong><span>사진 한 장과 선택 몇 번으로 하루 기록이 완성됩니다.</span></article>
+          <article class="card"><strong>만지는 재미</strong><span>손으로 옮기고 폰을 기울이면 스티커가 실제 물체처럼 반응합니다.</span></article>
+          <article class="card"><strong>개인정보 중심</strong><span>온디바이스 AI 구조라 사진을 서버로 보내지 않습니다.</span></article>
+        </div>
+      </div>
+      <div class="footer"><span>차별점</span><span>09</span></div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <span class="kicker">Business</span>
+        <h2>귀여운 유틸리티에서 개인 기록 플랫폼으로 확장.</h2>
+        <div class="grid">
+          <article class="card"><strong>Free</strong><span>기본 스티커 생성, 오늘 캔버스, 캘린더 조회 제공.</span></article>
+          <article class="card"><strong>Premium</strong><span>고해상도 저장, 무제한 스티커, 추가 테마, 백업 제공.</span></article>
+          <article class="card"><strong>Expansion</strong><span>시즌 테마, 공유 템플릿, 월간 리캡 기능으로 확장.</span></article>
+        </div>
+      </div>
+      <div class="footer"><span>수익 모델</span><span>10</span></div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <span class="kicker">Verification</span>
+        <h2>현재 구현 및 검증 상태</h2>
+        <div class="grid two">
+          <article class="card"><strong>빌드</strong><span>Debug/Release 시뮬레이터 빌드와 Release iPhoneOS 빌드를 통과했습니다.</span></article>
+          <article class="card"><strong>AI 플로우</strong><span>샘플 사진에서 객체 후보 생성, 선택 UI, 오늘 추가 흐름을 확인했습니다.</span></article>
+          <article class="card"><strong>물리 성능</strong><span>40개 스티커 스트레스 화면에서 빠른 낙하와 정지 후 충돌체 축소를 적용했습니다.</span></article>
+          <article class="card"><strong>제출물</strong><span>기획서 HTML/PDF, 발표 HTML/PDF, 앱 소개 사이트를 산출물로 구성했습니다.</span></article>
+        </div>
+      </div>
+      <div class="footer"><span>검증</span><span>11</span></div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <span class="kicker">Closing</span>
+        <p class="big-quote">DayStack은 하루를 길게 쓰지 않아도 기억을 남길 수 있게 하는 AI 스티커 다이어리입니다.</p>
+        <div class="pills">
+          <span class="pill">찍기</span>
+          <span class="pill">오리기</span>
+          <span class="pill">떨어뜨리기</span>
+          <span class="pill">쌓아두기</span>
+        </div>
+      </div>
+      <div class="footer"><span>DayStack</span><span>12</span></div>
+    </section>
+  </main>
+</body>
+</html>

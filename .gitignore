@@ -1,0 +1,27 @@
+# macOS
+.DS_Store
+
+# Xcode build output / user state
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# Unrelated scratch (browser profile)
+.chrome-pdf-profile/
+
+# Debug image dumps
+debug-*/
+debug-*.png
+
+# Root-level screenshots
+/*.png
+
+# Large training weights (app uses DayStack/Models/* instead)
+/yolo11m-seg.pt
+/yolo11s-seg.pt
+/yolo11n-seg.pt
+/yolo11n-seg.mlpackage/
+
+# Large generated PDFs
+*.pdf
