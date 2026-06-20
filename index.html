@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="DayStack은 사진 속 하루를 AI가 오려 스티커로 만들고, 물리 캔버스에 쌓아 기록하는 iOS 앱 프로토타입입니다." />
+  <meta property="og:title" content="DayStack" />
+  <meta property="og:description" content="AI로 오려 쌓는 하루 스티커 다이어리" />
+  <meta property="og:image" content="assets/daystack-today.png" />
+  <title>DayStack | AI로 오려 쌓는 하루 스티커 다이어리</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #2f2930;
+      --muted: #75686e;
+      --paper: #fff7e9;
+      --paper-2: #f3eadc;
+      --mint: #b9e3d2;
+      --pink: #f58ea6;
+      --coral: #ec6f50;
+      --yellow: #ffc766;
+      --line: rgba(47, 41, 48, 0.14);
+      --white: rgba(255, 255, 255, 0.84);
+      --shadow: 0 24px 60px rgba(81, 62, 67, 0.18);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+      background: var(--paper);
+      color: var(--ink);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      min-width: 320px;
+      background:
+        linear-gradient(90deg, rgba(47, 41, 48, 0.04) 1px, transparent 1px),
+        linear-gradient(rgba(47, 41, 48, 0.035) 1px, transparent 1px),
+        var(--paper);
+      background-size: 34px 34px, 34px 34px, auto;
+    }
+
+    img {
+      display: block;
+      max-width: 100%;
+    }
+
+    figure {
+      margin: 0;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .nav {
+      position: fixed;
+      z-index: 20;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(1120px, calc(100% - 32px));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 10px 12px 10px 16px;
+      border: 1px solid rgba(255, 255, 255, 0.82);
+      border-radius: 999px;
+      background: rgba(255, 247, 233, 0.78);
+      backdrop-filter: blur(20px);
+      box-shadow: 0 14px 34px rgba(68, 48, 56, 0.12);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 900;
+      font-size: 15px;
+      letter-spacing: 0;
+      white-space: nowrap;
+    }
+
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--pink), var(--yellow));
+      display: grid;
+      place-items: center;
+      color: #ffffff;
+      font-weight: 1000;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      color: rgba(47, 41, 48, 0.70);
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+    .nav-links a {
+      padding: 9px 11px;
+      border-radius: 999px;
+    }
+
+    .nav-links a:hover {
+      background: rgba(255, 255, 255, 0.72);
+    }
+
+    .hero {
+      position: relative;
+      min-height: 82svh;
+      overflow: hidden;
+      padding: 118px 0 56px;
+      background:
+        linear-gradient(90deg, rgba(255, 247, 233, 0.98) 0%, rgba(255, 247, 233, 0.90) 46%, rgba(255, 247, 233, 0.56) 78%),
+        linear-gradient(180deg, rgba(255, 247, 233, 0.04), rgba(255, 247, 233, 0.90));
+      border-bottom: 1px solid rgba(47, 41, 48, 0.10);
+    }
+
+    .hero::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      height: 92px;
+      background: linear-gradient(180deg, transparent, var(--paper));
+      pointer-events: none;
+    }
+
+    .wrap {
+      width: min(1120px, calc(100% - 32px));
+      margin: 0 auto;
+    }
+
+    .hero-content {
+      position: relative;
+      z-index: 2;
+      max-width: 620px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 11px;
+      border: 1px solid rgba(47, 41, 48, 0.12);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.70);
+      color: #b5455b;
+      font-size: 13px;
+      font-weight: 900;
+    }
+
+    h1 {
+      margin: 22px 0 14px;
+      font-size: 82px;
+      line-height: 0.92;
+      letter-spacing: 0;
+      font-weight: 1000;
+    }
+
+    .lead {
+      margin: 0;
+      color: rgba(47, 41, 48, 0.78);
+      font-size: 22px;
+      line-height: 1.6;
+      font-weight: 750;
+      word-break: keep-all;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 30px;
+    }
+
+    .button {
+      display: inline-flex;
+      align-items: center;
+      min-height: 46px;
+      padding: 0 17px;
+      border: 1px solid rgba(47, 41, 48, 0.12);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.76);
+      font-size: 14px;
+      font-weight: 900;
+      box-shadow: 0 14px 30px rgba(80, 59, 63, 0.11);
+    }
+
+    .button.primary {
+      border-color: transparent;
+      background: #2f2930;
+      color: #ffffff;
+    }
+
+    .hero-strip {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      width: min(620px, 100%);
+      margin-top: 34px;
+    }
+
+    .hero-visual {
+      position: absolute;
+      z-index: 1;
+      top: 112px;
+      right: max(42px, calc((100vw - 1120px) / 2));
+      width: 500px;
+      height: 620px;
+      pointer-events: none;
+    }
+
+    .hero-phone {
+      position: absolute;
+      overflow: hidden;
+      border: 1px solid rgba(47, 41, 48, 0.14);
+      border-radius: 8px;
+      background: #ffffff;
+      box-shadow: 0 28px 70px rgba(84, 60, 68, 0.22);
+    }
+
+    .hero-phone img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .hero-phone.primary {
+      top: 0;
+      right: 66px;
+      width: 286px;
+    }
+
+    .hero-phone.secondary {
+      top: 154px;
+      left: 0;
+      width: 220px;
+      transform: rotate(-5deg);
+    }
+
+    .hero-phone.third {
+      top: 354px;
+      right: 0;
+      width: 196px;
+      transform: rotate(4deg);
+    }
+
+    .stat {
+      padding: 16px;
+      border: 1px solid rgba(47, 41, 48, 0.11);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.72);
+      box-shadow: 0 16px 42px rgba(90, 67, 72, 0.10);
+    }
+
+    .stat strong {
+      display: block;
+      font-size: 24px;
+      font-weight: 1000;
+    }
+
+    .stat span {
+      display: block;
+      margin-top: 5px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 800;
+      line-height: 1.35;
+    }
+
+    section {
+      padding: 76px 0;
+    }
+
+    .section-head {
+      display: grid;
+      grid-template-columns: minmax(0, 0.72fr) minmax(260px, 0.58fr);
+      gap: 32px;
+      align-items: end;
+      margin-bottom: 26px;
+    }
+
+    .kicker {
+      margin: 0 0 10px;
+      color: var(--coral);
+      font-size: 13px;
+      font-weight: 1000;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 38px;
+      line-height: 1.1;
+      letter-spacing: 0;
+      font-weight: 1000;
+      word-break: keep-all;
+    }
+
+    .section-copy {
+      margin: 0;
+      color: var(--muted);
+      font-size: 16px;
+      line-height: 1.7;
+      font-weight: 700;
+      word-break: keep-all;
+    }
+
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .step,
+    .tech-item {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.66);
+      padding: 18px;
+      box-shadow: 0 18px 42px rgba(72, 54, 58, 0.08);
+    }
+
+    .step-number {
+      display: inline-grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--mint);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 1000;
+    }
+
+    .step h3,
+    .tech-item h3 {
+      margin: 14px 0 8px;
+      font-size: 18px;
+      letter-spacing: 0;
+    }
+
+    .step p,
+    .tech-item p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.58;
+      font-weight: 650;
+      word-break: keep-all;
+    }
+
+    .gallery {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 16px;
+      align-items: start;
+    }
+
+    .screen {
+      border: 1px solid rgba(47, 41, 48, 0.12);
+      border-radius: 8px;
+      overflow: hidden;
+      background: #ffffff;
+      box-shadow: var(--shadow);
+    }
+
+    .screen img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .screen.tall img {
+      aspect-ratio: 9 / 16;
+    }
+
+    .screen.wide img {
+      aspect-ratio: 16 / 12;
+    }
+
+    .screen-stack {
+      display: grid;
+      gap: 16px;
+    }
+
+    .tech-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .demo {
+      background:
+        linear-gradient(135deg, rgba(185, 227, 210, 0.82), rgba(255, 199, 102, 0.44)),
+        var(--paper-2);
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .demo-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 0.8fr) minmax(280px, 1fr);
+      gap: 28px;
+      align-items: center;
+    }
+
+    .demo-list {
+      display: grid;
+      gap: 10px;
+      margin: 24px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .demo-list li {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 14px;
+      border: 1px solid rgba(47, 41, 48, 0.12);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.58);
+      color: rgba(47, 41, 48, 0.78);
+      font-weight: 750;
+      line-height: 1.5;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      margin-top: 7px;
+      flex: 0 0 auto;
+      border-radius: 999px;
+      background: var(--coral);
+    }
+
+    footer {
+      padding: 30px 0 42px;
+      color: rgba(47, 41, 48, 0.58);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    @media (max-width: 860px) {
+      .nav {
+        top: 10px;
+        width: calc(100% - 20px);
+      }
+
+      .nav-links a:nth-child(2) {
+        display: none;
+      }
+
+      .hero {
+        min-height: 86svh;
+        padding-top: 100px;
+        background:
+          linear-gradient(180deg, rgba(255, 247, 233, 0.98) 0%, rgba(255, 247, 233, 0.86) 46%, rgba(255, 247, 233, 0.18) 100%),
+          url("assets/daystack-today.png") center bottom / min(94vw, 460px) auto no-repeat;
+      }
+
+      .hero-visual {
+        display: none;
+      }
+
+      .hero-content {
+        max-width: none;
+      }
+
+      h1 {
+        font-size: 54px;
+      }
+
+      .lead {
+        font-size: 18px;
+      }
+
+      .hero-strip,
+      .flow,
+      .tech-grid,
+      .gallery,
+      .demo-grid,
+      .section-head {
+        grid-template-columns: 1fr;
+      }
+
+      .hero-strip {
+        margin-bottom: 260px;
+      }
+
+      section {
+        padding: 56px 0;
+      }
+
+      h2 {
+        font-size: 30px;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .brand span {
+        display: none;
+      }
+
+      .nav-links {
+        font-size: 12px;
+      }
+
+      .nav-links a {
+        padding: 8px 9px;
+      }
+
+      h1 {
+        font-size: 44px;
+      }
+
+      .hero-strip {
+        grid-template-columns: 1fr;
+        margin-bottom: 240px;
+      }
+
+      .actions {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .button {
+        justify-content: center;
+      }
+    }
+  </style>
+</head>
+<body>
+  <nav class="nav" aria-label="주요 이동">
+    <a class="brand" href="#top" aria-label="DayStack 홈">
+      <span class="brand-mark">D</span>
+      <span>DayStack</span>
+    </a>
+    <div class="nav-links">
+      <a href="#flow">흐름</a>
+      <a href="#screens">화면</a>
+      <a href="#tech">기술</a>
+      <a href="#demo">시연</a>
+    </div>
+  </nav>
+
+  <header id="top" class="hero">
+    <div class="wrap">
+      <div class="hero-content">
+        <span class="eyebrow">Core ML · Vision · SwiftUI</span>
+        <h1>DayStack</h1>
+        <p class="lead">사진 속 하루를 AI가 오려 스티커로 만들고, 사용자가 고른 조각이 물리 캔버스 위에 쌓이며 기억이 되는 iOS 스티커 다이어리입니다.</p>
+        <div class="actions">
+          <a class="button primary" href="#screens">앱 화면 보기</a>
+          <a class="button" href="#tech">AI 파이프라인 보기</a>
+        </div>
+        <div class="hero-strip" aria-label="핵심 지표">
+          <div class="stat"><strong>On-device</strong><span>사진 분석과 후보 생성을 기기 안에서 처리</span></div>
+          <div class="stat"><strong>8개</strong><span>confidence와 형태 점수로 정렬한 후보 상한</span></div>
+          <div class="stat"><strong>PNG</strong><span>흰 테두리 스티커로 저장 가능한 결과물</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="hero-visual" aria-hidden="true">
+      <figure class="hero-phone secondary">
+        <img src="assets/daystack-sticker-selection.png" alt="" />
+      </figure>
+      <figure class="hero-phone primary">
+        <img src="assets/daystack-today.png" alt="" />
+      </figure>
+      <figure class="hero-phone third">
+        <img src="assets/daystack-ai-sample.png" alt="" />
+      </figure>
+    </div>
+  </header>
+
+  <main>
+    <section id="flow">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="kicker">Product Flow</p>
+            <h2>글을 길게 쓰지 않아도 하루가 쌓입니다.</h2>
+          </div>
+          <p class="section-copy">최신 기획서 기준의 핵심 흐름은 사진 입력, AI 후보 생성, 이름 붙이기, 오늘 캔버스 적재, 날짜별 아카이브와 검색입니다.</p>
+        </div>
+        <div class="flow">
+          <article class="step">
+            <span class="step-number">1</span>
+            <h3>사진 입력</h3>
+            <p>카메라 또는 앨범에서 하루의 장면을 가져와 분석용 이미지로 정규화합니다.</p>
+          </article>
+          <article class="step">
+            <span class="step-number">2</span>
+            <h3>후보 생성</h3>
+            <p>YOLO segmentation, Vision foreground, adaptive extractor가 물체 후보를 찾습니다.</p>
+          </article>
+          <article class="step">
+            <span class="step-number">3</span>
+            <h3>리뷰와 이름</h3>
+            <p>마음에 드는 조각만 선택하고, 떨어뜨리기 전에 스티커 이름을 입력합니다.</p>
+          </article>
+          <article class="step">
+            <span class="step-number">4</span>
+            <h3>캔버스와 아카이브</h3>
+            <p>스티커가 중력으로 쌓이고, 캘린더에서 날짜와 이름 기준으로 다시 찾습니다.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="screens">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="kicker">Screens</p>
+            <h2>실제 앱 화면을 중심으로 보여주는 소개 페이지</h2>
+          </div>
+          <p class="section-copy">스티커가 떨어지는 오늘 화면, AI 후보 선택 화면, 캘린더 아카이브 화면을 그대로 사용했습니다.</p>
+        </div>
+        <div class="gallery">
+          <figure class="screen tall">
+            <img src="assets/daystack-today.png" alt="DayStack 오늘 스티커 캔버스 화면" />
+          </figure>
+          <div class="screen-stack">
+            <figure class="screen wide">
+              <img src="assets/daystack-ai-sample.png" alt="DayStack AI 스티커 후보 생성 화면" />
+            </figure>
+            <figure class="screen wide">
+              <img src="assets/daystack-sticker-selection.png" alt="DayStack 후보 리뷰와 선택 화면" />
+            </figure>
+            <figure class="screen wide">
+              <img src="assets/daystack-calendar.png" alt="DayStack 캘린더 아카이브 화면" />
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tech">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="kicker">AI Pipeline</p>
+            <h2>탐지 실패를 전제로 여러 경로를 묶었습니다.</h2>
+          </div>
+          <p class="section-copy">코드 확인 기준, 자동 후보가 부족할 때도 Vision/adaptive/DETR/DeepLab 경로로 보완하며 결과를 품질 점수로 재정렬합니다.</p>
+        </div>
+        <div class="tech-grid">
+          <article class="tech-item">
+            <h3>YOLO11nSeg Core ML</h3>
+            <p>640 입력 기반 segmentation 후보를 생성하고 confidence, NMS, mask 합성으로 기본 후보를 만듭니다.</p>
+          </article>
+          <article class="tech-item">
+            <h3>Vision + adaptive fallback</h3>
+            <p>iOS foreground mask와 색상 거리, morphology, connected component 분석으로 일상 소품을 보완합니다.</p>
+          </article>
+          <article class="tech-item">
+            <h3>물리 캔버스</h3>
+            <p>선택한 스티커가 상단에서 떨어지고 기기 기울기에 따라 중력이 바뀌어 하루가 시각적으로 쌓입니다.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="demo" class="demo">
+      <div class="wrap demo-grid">
+        <div>
+          <p class="kicker">Demo Story</p>
+          <h2>발표 시연은 하나의 사진에서 하루 기록까지 이어집니다.</h2>
+        </div>
+        <ul class="demo-list">
+          <li><span class="dot"></span><span>카메라나 앨범 사진을 선택해 AI 스티커 후보를 생성합니다.</span></li>
+          <li><span class="dot"></span><span>후보를 검토하고 이름을 붙인 뒤 오늘 캔버스에 떨어뜨립니다.</span></li>
+          <li><span class="dot"></span><span>캘린더에서 날짜별 리스트, 이름 수정, 검색, PNG 저장 흐름을 확인합니다.</span></li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">Based on DayStack AI startup planning document · Updated for GitHub Pages</div>
+  </footer>
+</body>
+</html>
