@@ -19,6 +19,7 @@ struct StickerPhysicsView: UIViewRepresentable {
     let items: [StickerCanvasItem]
     let onPoseChange: ([StickerPoseUpdate]) -> Void
     var onDeleteRequest: ((UUID) -> Void)?
+    var onSaveRequest: ((UUID) -> Void)?
 
     func makeUIView(context: Context) -> SKView {
         let view = DayStackSKView()
@@ -27,6 +28,7 @@ struct StickerPhysicsView: UIViewRepresentable {
         scene.backgroundColor = .clear
         scene.onPoseChange = onPoseChange
         scene.onDeleteRequest = onDeleteRequest
+        scene.onSaveRequest = onSaveRequest
         view.presentScene(scene)
         return view
     }
@@ -35,6 +37,7 @@ struct StickerPhysicsView: UIViewRepresentable {
         guard let view = view as? DayStackSKView, let scene = view.scene as? DayStackPhysicsScene else { return }
         scene.onPoseChange = onPoseChange
         scene.onDeleteRequest = onDeleteRequest
+        scene.onSaveRequest = onSaveRequest
         view.items = items
         view.configureSceneIfReady()
     }
@@ -76,12 +79,13 @@ final class DayStackSKView: SKView {
 final class DayStackPhysicsScene: SKScene {
     var onPoseChange: (([StickerPoseUpdate]) -> Void)?
     var onDeleteRequest: ((UUID) -> Void)?
+    var onSaveRequest: ((UUID) -> Void)?
 
     private enum Tuning {
         // Very slow gravity — dreamy drift
         static let gravity = CGVector(dx: 0, dy: -4)
         static let tiltX: CGFloat = 3.8
-        static let tiltY: CGFloat = 2.4
+        static let tiltY: CGFloat = 8.2
         static let motionInterval: TimeInterval = 1.0 / 15.0
         // Texture-based body traces the cut-out shape (ignores transparent border)
         static let alphaThreshold: Float = 0.5
@@ -164,7 +168,7 @@ final class DayStackPhysicsScene: SKScene {
         for (id, node) in nodesByID where !incoming.contains(id) {
             node.removeFromParent()
             nodesByID[id] = nil
-            if deletePendingID == id { cancelDeletePending() }
+            if deletePendingID == id { cancelDeletePending(restorePhysics: false) }
         }
 
         for item in items {
@@ -185,9 +189,16 @@ final class DayStackPhysicsScene: SKScene {
         guard let touch = touches.first else { return }
         let location = touch.location(in: self)
 
-        // Delete badge flow takes priority
+        // Long-press action menu takes priority
         if let pendingNode = deletePendingNode, let pendingID = deletePendingID {
-            if isBadgeTapped(at: location, on: pendingNode) {
+            if isSaveBadgeTapped(at: location, on: pendingNode) {
+                HapticManager.selectionChanged()
+                onSaveRequest?(pendingID)
+                cancelDeletePending(restorePhysics: true)
+                return
+            }
+
+            if isDeleteBadgeTapped(at: location, on: pendingNode) {
                 pendingNode.run(.sequence([
                     .group([.scale(to: 0.8, duration: 0.10), .fadeOut(withDuration: 0.10)]),
                     .removeFromParent()
@@ -197,7 +208,7 @@ final class DayStackPhysicsScene: SKScene {
                 onDeleteRequest?(pendingID)
                 return
             }
-            cancelDeletePending()
+            cancelDeletePending(restorePhysics: true)
         }
 
         let node = nodes(at: location)
@@ -267,7 +278,7 @@ final class DayStackPhysicsScene: SKScene {
         HapticManager.selectionChanged()
         deletePendingNode = node
         deletePendingID = id
-        addDeleteBadge(to: node)
+        addActionMenu(to: node)
         node.run(.scale(to: 1.0, duration: 0.10))
     }
 
@@ -291,32 +302,27 @@ final class DayStackPhysicsScene: SKScene {
         flushPendingPoseUpdates()
     }
 
-    // MARK: - Delete Badge
+    // MARK: - Long Press Actions
 
-    private func addDeleteBadge(to node: SKSpriteNode) {
-        node.childNode(withName: "delete-badge")?.removeFromParent()
+    private func addActionMenu(to node: SKSpriteNode) {
+        node.childNode(withName: "sticker-action-menu")?.removeFromParent()
 
         let badge = SKNode()
-        badge.name = "delete-badge"
+        badge.name = "sticker-action-menu"
         badge.zPosition = 200
 
-        let bg = SKShapeNode(rectOf: CGSize(width: 72, height: 32), cornerRadius: 16)
-        bg.fillColor = UIColor(red: 0.94, green: 0.24, blue: 0.26, alpha: 0.96)
-        bg.strokeColor = UIColor.white.withAlphaComponent(0.82)
-        bg.lineWidth = 1.5
-        bg.name = "delete-badge-bg"
-
-        let label = SKLabelNode()
-        label.text = "✕  삭제"
-        label.fontName = "AppleSDGothicNeo-ExtraBold"
-        label.fontSize = 13
-        label.fontColor = .white
-        label.verticalAlignmentMode = .center
-        label.horizontalAlignmentMode = .center
-        label.name = "delete-badge-label"
-
-        badge.addChild(bg)
-        badge.addChild(label)
+        badge.addChild(actionButton(
+            name: "save-badge",
+            title: "저장",
+            fillColor: UIColor(red: 0.36, green: 0.70, blue: 0.62, alpha: 0.96),
+            xOffset: -34
+        ))
+        badge.addChild(actionButton(
+            name: "delete-badge",
+            title: "삭제",
+            fillColor: UIColor(red: 0.94, green: 0.24, blue: 0.26, alpha: 0.96),
+            xOffset: 34
+        ))
         badge.position = CGPoint(x: 0, y: node.size.height * 0.52 + 20)
         badge.setScale(0.72)
         badge.alpha = 0
@@ -331,19 +337,62 @@ final class DayStackPhysicsScene: SKScene {
         ]), withKey: "delete-shake")
     }
 
-    private func cancelDeletePending() {
+    private func actionButton(name: String, title: String, fillColor: UIColor, xOffset: CGFloat) -> SKNode {
+        let button = SKNode()
+        button.name = name
+        button.position = CGPoint(x: xOffset, y: 0)
+
+        let outline = SKShapeNode(rectOf: CGSize(width: 62, height: 30), cornerRadius: 15)
+        outline.fillColor = UIColor.white.withAlphaComponent(0.92)
+        outline.strokeColor = UIColor.white
+        outline.lineWidth = 2
+        outline.name = "\(name)-outline"
+
+        let bg = SKShapeNode(rectOf: CGSize(width: 54, height: 22), cornerRadius: 11)
+        bg.fillColor = fillColor
+        bg.strokeColor = UIColor(white: 1, alpha: 0.48)
+        bg.lineWidth = 1
+        bg.name = "\(name)-bg"
+
+        let label = SKLabelNode()
+        label.text = title
+        label.fontName = "AppleSDGothicNeo-ExtraBold"
+        label.fontSize = 11
+        label.fontColor = .white
+        label.verticalAlignmentMode = .center
+        label.horizontalAlignmentMode = .center
+        label.name = "\(name)-label"
+
+        button.addChild(outline)
+        button.addChild(bg)
+        button.addChild(label)
+        return button
+    }
+
+    private func cancelDeletePending(restorePhysics: Bool) {
         guard let node = deletePendingNode else { return }
-        node.childNode(withName: "delete-badge")?.run(.sequence([
+        node.childNode(withName: "sticker-action-menu")?.run(.sequence([
             .fadeOut(withDuration: 0.10),
             .removeFromParent()
         ]))
         node.removeAction(forKey: "delete-shake")
+        if restorePhysics {
+            let body = ensureBody(for: node)
+            body.isDynamic = true
+            enableCollisions(for: body)
+            enqueuePose(for: node)
+        }
         deletePendingNode = nil
         deletePendingID = nil
     }
 
-    private func isBadgeTapped(at location: CGPoint, on node: SKSpriteNode) -> Bool {
-        guard node.childNode(withName: "delete-badge") != nil else { return false }
+    private func isSaveBadgeTapped(at location: CGPoint, on node: SKSpriteNode) -> Bool {
+        guard node.childNode(withName: "sticker-action-menu") != nil else { return false }
+        return nodes(at: location).contains { $0.name == "save-badge-bg" || $0.name == "save-badge-label" }
+    }
+
+    private func isDeleteBadgeTapped(at location: CGPoint, on node: SKSpriteNode) -> Bool {
+        guard node.childNode(withName: "sticker-action-menu") != nil else { return false }
         return nodes(at: location).contains { $0.name == "delete-badge-bg" || $0.name == "delete-badge-label" }
     }
 
@@ -383,8 +432,11 @@ final class DayStackPhysicsScene: SKScene {
         body.isDynamic = true
 
         if isFresh {
-            // New sticker: launch from above
-            node.position.y = min(sceneSize.height * 0.88, node.position.y + CGFloat.random(in: 10...24))
+            // New sticker: start near the top chrome so it visibly falls into today's canvas.
+            node.position.y = min(
+                sceneSize.height - node.size.height * 0.5 - 12,
+                max(sceneSize.height * 0.82, node.position.y + CGFloat.random(in: 4...18))
+            )
             body.velocity = CGVector(
                 dx: CGFloat.random(in: Tuning.dropVelocityX),
                 dy: CGFloat.random(in: Tuning.dropVelocityY)

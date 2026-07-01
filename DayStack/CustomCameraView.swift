@@ -10,8 +10,11 @@ final class CameraModel: NSObject, ObservableObject {
     let session = AVCaptureSession()
     private let photoOutput = AVCapturePhotoOutput()
     private var captureCompletion: ((UIImage) -> Void)?
+    private var videoDevice: AVCaptureDevice?
+    private var maxZoomFactor: CGFloat = 1
     @Published var isReady = false
     @Published var isCapturing = false
+    @Published var zoomFactor: CGFloat = 1
 
     func configure() {
         guard !isReady else { return }
@@ -33,7 +36,12 @@ final class CameraModel: NSObject, ObservableObject {
             }
             self.session.commitConfiguration()
             self.session.startRunning()
-            await MainActor.run { self.isReady = true }
+            await MainActor.run {
+                self.videoDevice = device
+                self.maxZoomFactor = min(max(device.activeFormat.videoMaxZoomFactor, 1), 8)
+                self.zoomFactor = device.videoZoomFactor
+                self.isReady = true
+            }
         }
     }
 
@@ -47,6 +55,19 @@ final class CameraModel: NSObject, ObservableObject {
         isCapturing = true
         let settings = AVCapturePhotoSettings()
         photoOutput.capturePhoto(with: settings, delegate: self)
+    }
+
+    func setZoomFactor(_ factor: CGFloat) {
+        guard let videoDevice else { return }
+        let clamped = min(max(1, factor), maxZoomFactor)
+        do {
+            try videoDevice.lockForConfiguration()
+            videoDevice.videoZoomFactor = clamped
+            videoDevice.unlockForConfiguration()
+            zoomFactor = clamped
+        } catch {
+            return
+        }
     }
 }
 
@@ -94,6 +115,7 @@ struct CustomCameraView: View {
 
     @StateObject private var model = CameraModel()
     @State private var captureFlash = false
+    @State private var pinchStartZoom: CGFloat = 1
 
     var body: some View {
         GeometryReader { proxy in
@@ -102,6 +124,15 @@ struct CustomCameraView: View {
 
                 CameraPreviewView(session: model.session)
                     .ignoresSafeArea()
+                    .gesture(
+                        MagnificationGesture()
+                            .onChanged { scale in
+                                model.setZoomFactor(pinchStartZoom * scale)
+                            }
+                            .onEnded { _ in
+                                pinchStartZoom = model.zoomFactor
+                            }
+                    )
 
                 // White flash on capture
                 if captureFlash {
@@ -119,7 +150,10 @@ struct CustomCameraView: View {
             }
         }
         .ignoresSafeArea()
-        .onAppear { model.configure() }
+        .onAppear {
+            model.configure()
+            pinchStartZoom = model.zoomFactor
+        }
         .onDisappear { model.stop() }
     }
 

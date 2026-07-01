@@ -2,6 +2,10 @@ import SwiftUI
 
 struct TodayView: View {
     @EnvironmentObject private var store: DayStackStore
+    @State private var showStickerSaveResult = false
+    @State private var stickerSaveResultMessage = ""
+    @State private var isSavingSticker = false
+
     let topSafeInset: CGFloat
     let bottomSafeInset: CGFloat
     let onCalendarTap: () -> Void
@@ -57,6 +61,9 @@ struct TodayView: View {
                         guard let record = store.stickers.first(where: { $0.id == id }) else { return }
                         HapticManager.warning()
                         store.delete(record)
+                    },
+                    onSaveRequest: { id in
+                        Task { await saveStickerToPhotos(id: id) }
                     }
                 )
                 .frame(width: proxy.size.width, height: proxy.size.height - canvasStart)
@@ -79,6 +86,34 @@ struct TodayView: View {
             .clipped()
         }
         .padding(.bottom, DayStackLayout.contentBottomPadding(safeAreaBottom: bottomSafeInset))
+        .alert("스티커 저장", isPresented: $showStickerSaveResult) {
+            Button("확인", role: .cancel) {}
+        } message: {
+            Text(stickerSaveResultMessage)
+        }
+    }
+
+    @MainActor
+    private func saveStickerToPhotos(id: UUID) async {
+        guard !isSavingSticker else { return }
+        guard let record = store.stickers.first(where: { $0.id == id }),
+              let image = store.image(for: record)
+        else {
+            stickerSaveResultMessage = "저장할 스티커를 찾지 못했습니다."
+            showStickerSaveResult = true
+            return
+        }
+
+        isSavingSticker = true
+        defer { isSavingSticker = false }
+
+        do {
+            try await PhotoLibrarySaver.savePNG(image, fileName: "DayStack-Sticker-\(id.uuidString).png")
+            stickerSaveResultMessage = "테두리가 포함된 스티커 PNG가 사진 앱에 저장됐습니다."
+        } catch {
+            stickerSaveResultMessage = error.localizedDescription
+        }
+        showStickerSaveResult = true
     }
 }
 

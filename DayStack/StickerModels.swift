@@ -27,13 +27,6 @@ struct StickerCandidate: Identifiable {
     var sourceBounds: CGRect?
 }
 
-struct DaySummary: Identifiable {
-    var id: String { dayKey }
-    var dayKey: String
-    var date: Date
-    var count: Int
-}
-
 extension Date {
     var dayStackKey: String {
         DayStackFormatters.dayKey.string(from: self)

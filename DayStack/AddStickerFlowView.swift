@@ -7,6 +7,7 @@ enum AddFlowState {
     case picking
     case analyzing
     case selecting
+    case manualPicking
 }
 
 struct AddStickerFlowView: View {
@@ -23,8 +24,16 @@ struct AddStickerFlowView: View {
     @State private var showCameraPermissionAlert = false
     @State private var analysisTask: Task<Void, Never>?
     @State private var analysisToken = UUID()
+    @State private var manualCandidate: StickerCandidate?
+    @State private var manualTapPoint: CGPoint?
+    @State private var manualErrorMessage: String?
+    @State private var manualTask: Task<Void, Never>?
+    @State private var manualToken = UUID()
+    @State private var isManualExtracting = false
+    @State private var showNoDetectedAlert = false
 
     private let service = StickerExtractionService()
+    private let manualSelectionService = ManualStickerSelectionService()
     private let preloadedImage: UIImage?
     private let autoAnalyzeSample: Bool
     private let autoDropSample: Bool
@@ -32,7 +41,7 @@ struct AddStickerFlowView: View {
 
     private enum Layout {
         static let horizontalPadding: CGFloat = 22
-        static let maxSelectableCandidates = 6
+        static let maxSelectableCandidates = 8
 
         static func topChromePadding(for height: CGFloat, safeAreaTop: CGFloat) -> CGFloat {
             DayStackLayout.modalTopChromePadding(height: height, safeAreaTop: safeAreaTop)
@@ -55,7 +64,11 @@ struct AddStickerFlowView: View {
         let arguments = ProcessInfo.processInfo.arguments
         if photo == nil {
             if arguments.contains("-daystackStartStickerSelection") {
-                let demo = DemoStickerFactory.makeDemoCandidates()
+                let demo = DemoStickerFactory.makeDemoCandidates().map { candidate in
+                    var copy = candidate
+                    copy.label = ""
+                    return copy
+                }
                 _state = State(initialValue: .selecting)
                 _candidates = State(initialValue: demo)
                 _selectedIDs = State(initialValue: Set(demo.map(\.id)))
@@ -103,6 +116,11 @@ struct AddStickerFlowView: View {
         } message: {
             Text("사진 속 물건을 스티커로 만들려면 카메라 접근을 허용해 주세요.")
         }
+        .alert("인식된 물체가 없습니다", isPresented: $showNoDetectedAlert) {
+            Button("확인", role: .cancel) {}
+        } message: {
+            Text("원하는 물체를 한 번 터치해서 수동으로 골라주세요.")
+        }
         .onAppear {
             if let photo = preloadedImage, analysisTask == nil {
                 beginImageAnalysis(photo)
@@ -114,6 +132,8 @@ struct AddStickerFlowView: View {
         .onDisappear {
             analysisTask?.cancel()
             analysisTask = nil
+            manualTask?.cancel()
+            manualTask = nil
         }
     }
 
@@ -164,6 +184,25 @@ struct AddStickerFlowView: View {
                 .transition(.asymmetric(
                     insertion: .move(edge: .trailing).combined(with: .opacity),
                     removal: .opacity
+                ))
+            }
+
+            if state == .manualPicking {
+                GeometryReader { proxy in
+                    let topPadding = Layout.topChromePadding(for: proxy.size.height, safeAreaTop: proxy.safeAreaInsets.top)
+                    VStack(spacing: 0) {
+                        compactHeader
+                            .padding(.horizontal, Layout.horizontalPadding)
+                            .padding(.top, topPadding)
+
+                        manualSelectionView(proxy: proxy)
+                            .padding(.top, 12)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
+                .transition(.asymmetric(
+                    insertion: .move(edge: .trailing).combined(with: .opacity),
+                    removal: .move(edge: .trailing).combined(with: .opacity)
                 ))
             }
         }
@@ -276,51 +315,107 @@ struct AddStickerFlowView: View {
     // MARK: - Compact Header
 
     private var compactHeader: some View {
-        HStack {
-            Button {
-                HapticManager.softTap()
-                dismiss()
-            } label: {
-                HapticButtonIcon(systemName: "xmark", color: DayStackTheme.ink)
-            }
-            .accessibilityLabel("닫기")
-
-            Spacer()
-
+        Group {
             if state == .selecting {
-                selectAllHeader
+                selectingHeader
+            } else if state == .manualPicking {
+                manualHeader
             } else {
-                Text(title)
-                    .font(.system(size: 18, weight: .heavy))
-                    .foregroundStyle(DayStackTheme.ink)
-                    .padding(.horizontal, 18)
-                    .frame(height: 42)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().stroke(.white.opacity(0.8), lineWidth: 1))
-            }
-
-            Spacer()
-
-            if state == .selecting {
-                Button {
-                    HapticManager.softTap()
-                    dropSelectedStickers()
-                } label: {
-                    HapticButtonIcon(
-                        systemName: "checkmark",
-                        color: selectedIDs.isEmpty ? DayStackTheme.ink : Color(red: 0.30, green: 0.68, blue: 0.58)
-                    )
-                }
-                .disabled(selectedIDs.isEmpty)
-                .accessibilityLabel(selectedIDs.isEmpty ? "선택된 스티커 없음" : "선택한 스티커 떨어뜨리기")
-            } else {
-                HapticButtonIcon(systemName: "sparkles", color: DayStackTheme.ink)
-                    .opacity(0)
-                    .accessibilityHidden(true)
+                standardHeader
             }
         }
         .frame(width: max(0, min(UIScreen.main.bounds.width - Layout.horizontalPadding * 2, 420)))
         .frame(minHeight: 42)
+    }
+
+    private var standardHeader: some View {
+        HStack {
+            closeButton
+
+            Spacer()
+
+            Text(title)
+                .font(.system(size: 18, weight: .heavy))
+                .foregroundStyle(DayStackTheme.ink)
+                .padding(.horizontal, 18)
+                .frame(height: 42)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.8), lineWidth: 1))
+
+            Spacer()
+
+            HapticButtonIcon(systemName: "sparkles", color: DayStackTheme.ink)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var selectingHeader: some View {
+        HStack(spacing: 12) {
+            closeButton
+
+            Spacer(minLength: 8)
+
+            Button(action: dropSelectedStickers) {
+                HStack(spacing: 8) {
+                    Image(systemName: "square.stack.3d.up.fill")
+                        .font(.system(size: 14, weight: .bold))
+                    Text(selectedIDs.isEmpty ? "선택한 거 떨어뜨리기" : "\(selectedIDs.count)개 떨어뜨리기")
+                        .font(.system(size: 15, weight: .heavy))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                }
+                .foregroundStyle(.white)
+                .frame(height: 42)
+                .padding(.horizontal, 16)
+                .background(selectedIDs.isEmpty ? Color.gray.opacity(0.42) : Color(red: 0.53, green: 0.78, blue: 0.70), in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.72), lineWidth: 1))
+                .shadow(color: Color(red: 0.30, green: 0.56, blue: 0.48).opacity(selectedIDs.isEmpty ? 0 : 0.20), radius: 14, x: 0, y: 8)
+            }
+            .disabled(selectedIDs.isEmpty)
+            .accessibilityLabel(selectedIDs.isEmpty ? "선택된 스티커 없음" : "선택한 스티커 떨어뜨리기")
+        }
+    }
+
+    private var manualHeader: some View {
+        HStack(spacing: 12) {
+            Button {
+                HapticManager.softTap()
+                cancelManualSelection()
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                    state = .selecting
+                }
+            } label: {
+                HapticButtonIcon(systemName: "chevron.left", color: DayStackTheme.ink)
+            }
+            .accessibilityLabel("후보 화면으로 돌아가기")
+
+            Spacer()
+
+            Text("수동으로 고르기")
+                .font(.system(size: 18, weight: .heavy))
+                .foregroundStyle(DayStackTheme.ink)
+                .padding(.horizontal, 18)
+                .frame(height: 42)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.8), lineWidth: 1))
+
+            Spacer()
+
+            HapticButtonIcon(systemName: "chevron.left", color: DayStackTheme.ink)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var closeButton: some View {
+        Button {
+            HapticManager.softTap()
+            dismiss()
+        } label: {
+            HapticButtonIcon(systemName: "xmark", color: DayStackTheme.ink)
+        }
+        .accessibilityLabel("닫기")
     }
 
     private var title: String {
@@ -328,43 +423,7 @@ struct AddStickerFlowView: View {
         case .picking: "스티커 만들기"
         case .analyzing: "오리는 중"
         case .selecting: "오늘에 떨어뜨리기"
-        }
-    }
-
-    private var selectAllHeader: some View {
-        HStack(spacing: 10) {
-            Button {
-                HapticManager.selectionChanged()
-                if selectedIDs.count == candidates.count {
-                    selectedIDs.removeAll()
-                } else {
-                    selectedIDs = Set(candidates.map(\.id))
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: selectedIDs.count == candidates.count ? "checkmark.square.fill" : "square")
-                        .font(.system(size: 16, weight: .bold))
-                    Text("전체 선택")
-                        .font(.system(size: 15, weight: .heavy))
-                }
-                .foregroundStyle(DayStackTheme.ink)
-                .frame(height: 42)
-                .padding(.horizontal, 14)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().stroke(.white.opacity(0.8), lineWidth: 1))
-            }
-            .accessibilityLabel(selectedIDs.count == candidates.count ? "전체 해제" : "전체 선택")
-
-            Button {
-                HapticManager.warning()
-                candidates.removeAll { selectedIDs.contains($0.id) }
-                selectedIDs.removeAll()
-                if candidates.isEmpty { dismiss() }
-            } label: {
-                HapticButtonIcon(systemName: "trash", color: DayStackTheme.ink)
-            }
-            .disabled(selectedIDs.isEmpty)
-            .accessibilityLabel("선택한 스티커 삭제")
+        case .manualPicking: "수동으로 고르기"
         }
     }
 
@@ -376,13 +435,17 @@ struct AddStickerFlowView: View {
                 sourcePreviewWithBoxes(image: sourceImage)
                     .frame(height: sourcePreviewHeight)
                     .padding(.horizontal, Layout.horizontalPadding)
+
+                manualPickButton
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .padding(.top, 12)
             }
 
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVGrid(columns: candidateGridColumns, spacing: 14) {
-                    ForEach(candidates) { candidate in
+                    ForEach($candidates) { $candidate in
                         CandidateReviewCard(
-                            candidate: candidate,
+                            candidate: $candidate,
                             isSelected: selectedIDs.contains(candidate.id),
                             color: candidateColor(for: candidate.id)
                         ) {
@@ -392,14 +455,122 @@ struct AddStickerFlowView: View {
                 }
                 .padding(.horizontal, Layout.horizontalPadding)
                 .padding(.top, 18)
-                .padding(.bottom, 108)
+                .padding(.bottom, 36)
             }
 
             Spacer(minLength: 0)
         }
-        .overlay(alignment: .bottom) {
-            dropButton.padding(.bottom, 12)
+    }
+
+    private var manualPickButton: some View {
+        Button {
+            beginManualSelection()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "hand.tap.fill")
+                    .font(.system(size: 15, weight: .bold))
+                Text("수동으로 고르기")
+                    .font(.system(size: 15, weight: .heavy))
+            }
+            .foregroundStyle(DayStackTheme.ink)
+            .frame(maxWidth: .infinity)
+            .frame(height: 46)
+            .background(Color.white.opacity(0.58), in: Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.76), lineWidth: 1))
         }
+        .buttonStyle(.plain)
+    }
+
+    private func manualSelectionView(proxy: GeometryProxy) -> some View {
+        VStack(spacing: 14) {
+            if let sourceImage {
+                ManualImageTapView(
+                    image: sourceImage,
+                    tapPoint: manualTapPoint,
+                    candidateBounds: manualCandidate?.sourceBounds,
+                    isProcessing: isManualExtracting,
+                    onTapImagePoint: { imagePoint in
+                        beginManualExtraction(at: imagePoint)
+                    }
+                )
+                .frame(height: manualImageHeight(for: proxy.size.height))
+                .padding(.horizontal, Layout.horizontalPadding)
+            }
+
+            manualSelectionBottomBar
+                .padding(.horizontal, Layout.horizontalPadding)
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func manualImageHeight(for height: CGFloat) -> CGFloat {
+        min(430, max(270, height * 0.54))
+    }
+
+    @ViewBuilder
+    private var manualSelectionBottomBar: some View {
+        if let manualCandidate {
+            HStack(spacing: 12) {
+                Image(uiImage: manualCandidate.image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 58, height: 58)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("이 물체를 후보로 추가할까요?")
+                        .font(.system(size: 15, weight: .heavy))
+                        .foregroundStyle(DayStackTheme.ink)
+                    Text("추가한 뒤에도 계속 수동으로 더 고를 수 있어요")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(DayStackTheme.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.76)
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    addManualCandidateToReview()
+                } label: {
+                    Text("후보로 추가")
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(height: 38)
+                        .background(Color(red: 0.53, green: 0.78, blue: 0.70), in: Capsule())
+                        .overlay(Capsule().stroke(.white.opacity(0.72), lineWidth: 1))
+                }
+            }
+            .padding(12)
+            .background(Color.white.opacity(0.58), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.78), lineWidth: 1))
+        } else {
+            HStack(spacing: 10) {
+                Image(systemName: isManualExtracting ? "hourglass" : "hand.tap.fill")
+                    .font(.system(size: 16, weight: .bold))
+                Text(manualStatusText)
+                    .font(.system(size: 14, weight: .heavy))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(DayStackTheme.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(Color.white.opacity(0.48), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(.white.opacity(0.70), lineWidth: 1))
+        }
+    }
+
+    private var manualStatusText: String {
+        if isManualExtracting {
+            return "터치한 물체를 찾는 중입니다"
+        }
+        if let manualErrorMessage {
+            return manualErrorMessage
+        }
+        return "원하는 물체를 한 번 터치하세요"
     }
 
     private var candidateGridColumns: [GridItem] {
@@ -414,12 +585,20 @@ struct AddStickerFlowView: View {
     private func sourcePreviewWithBoxes(image: UIImage) -> some View {
         GeometryReader { proxy in
             let fit = imageFitScale(imageSize: image.size, containerSize: proxy.size)
+            let imageRect = CGRect(
+                x: fit.xOffset,
+                y: fit.yOffset,
+                width: image.size.width * fit.scale,
+                height: image.size.height * fit.scale
+            )
             ZStack {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
+                    .frame(width: imageRect.width, height: imageRect.height)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .shadow(color: .black.opacity(0.08), radius: 16, x: 0, y: 8)
+                    .position(x: imageRect.midX, y: imageRect.midY)
 
                 ForEach(candidates) { candidate in
                     if let bounds = candidate.sourceBounds {
@@ -436,6 +615,7 @@ struct AddStickerFlowView: View {
                     }
                 }
             }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .center)
         }
     }
 
@@ -470,23 +650,6 @@ struct AddStickerFlowView: View {
     private func toggleSelection(_ id: UUID) {
         if selectedIDs.contains(id) { selectedIDs.remove(id) } else { selectedIDs.insert(id) }
         HapticManager.selectionChanged()
-    }
-
-    private var dropButton: some View {
-        Button(action: dropSelectedStickers) {
-            HStack(spacing: 10) {
-                Image(systemName: "square.stack.3d.up.fill")
-                Text(selectedIDs.isEmpty ? "스티커를 선택해 주세요" : "오늘에 \(selectedIDs.count)개 떨어뜨리기")
-            }
-            .font(.system(size: 17, weight: .heavy))
-            .foregroundStyle(.white)
-            .frame(maxWidth: 290)
-            .frame(height: 56)
-            .background(selectedIDs.isEmpty ? Color.gray.opacity(0.42) : Color(red: 0.53, green: 0.78, blue: 0.70), in: Capsule())
-            .overlay(Capsule().stroke(.white.opacity(0.72), lineWidth: 1))
-            .shadow(color: Color(red: 0.30, green: 0.56, blue: 0.48).opacity(selectedIDs.isEmpty ? 0 : 0.22), radius: 18, x: 0, y: 10)
-        }
-        .disabled(selectedIDs.isEmpty)
     }
 
     // MARK: - Analysis Logic
@@ -553,8 +716,22 @@ struct AddStickerFlowView: View {
     private func finishAnalysis(_ result: [StickerCandidate], token: UUID, fallbackImage: UIImage) {
         guard analysisToken == token else { return }
         analysisTask = nil
-        let resolved = result.isEmpty ? [DemoStickerFactory.makeFallbackSticker(from: fallbackImage)] : result
+        guard !result.isEmpty else {
+            candidates = []
+            selectedIDs = []
+            manualCandidate = nil
+            manualTapPoint = nil
+            manualErrorMessage = nil
+            showNoDetectedAlert = true
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                state = .manualPicking
+            }
+            return
+        }
+
+        let resolved = result
         let visibleCandidates = Array(resolved.sorted { $0.confidence > $1.confidence }.prefix(Layout.maxSelectableCandidates))
+            .map(blankNamedCandidate)
         candidates = visibleCandidates
         let autoSelectCount = min(3, visibleCandidates.count)
         selectedIDs = Set(visibleCandidates.prefix(autoSelectCount).map(\.id))
@@ -573,10 +750,16 @@ struct AddStickerFlowView: View {
         analysisTask = nil
         errorMessage = error.localizedDescription
         if let fallbackImage {
-            let fallback = DemoStickerFactory.makeFallbackSticker(from: fallbackImage)
-            candidates = [fallback]
-            selectedIDs = [fallback.id]
-            state = .selecting
+            sourceImage = fallbackImage
+            candidates = []
+            selectedIDs = []
+            manualCandidate = nil
+            manualTapPoint = nil
+            manualErrorMessage = nil
+            showNoDetectedAlert = true
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                state = .manualPicking
+            }
         } else {
             candidates = []
             selectedIDs = []
@@ -606,11 +789,92 @@ struct AddStickerFlowView: View {
     }
 
     private func dropSelectedStickers() {
-        let selected = candidates.filter { selectedIDs.contains($0.id) }
+        let selected = candidates
+            .filter { selectedIDs.contains($0.id) }
+            .map { candidate in
+                var copy = candidate
+                copy.label = copy.label.trimmingCharacters(in: .whitespacesAndNewlines)
+                return copy
+            }
         guard !selected.isEmpty else { return }
         HapticManager.success()
         store.addCandidates(selected)
         dismiss()
+    }
+
+    private func blankNamedCandidate(_ candidate: StickerCandidate) -> StickerCandidate {
+        var copy = candidate
+        copy.label = ""
+        return copy
+    }
+
+    private func beginManualSelection() {
+        guard sourceImage != nil else { return }
+        cancelManualSelection()
+        HapticManager.selectionChanged()
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+            state = .manualPicking
+        }
+    }
+
+    private func cancelManualSelection() {
+        manualTask?.cancel()
+        manualTask = nil
+        manualToken = UUID()
+        manualCandidate = nil
+        manualTapPoint = nil
+        manualErrorMessage = nil
+        isManualExtracting = false
+    }
+
+    private func beginManualExtraction(at imagePoint: CGPoint) {
+        guard let sourceImage else { return }
+        manualTask?.cancel()
+        let token = UUID()
+        manualToken = token
+        manualCandidate = nil
+        manualTapPoint = imagePoint
+        manualErrorMessage = nil
+        isManualExtracting = true
+        HapticManager.selectionChanged()
+
+        manualTask = Task {
+            do {
+                let candidate = try await manualSelectionService.extract(from: sourceImage, point: imagePoint)
+                try Task.checkCancellation()
+                await MainActor.run {
+                    guard manualToken == token else { return }
+                    manualTask = nil
+                    manualCandidate = blankNamedCandidate(candidate)
+                    isManualExtracting = false
+                    HapticManager.success()
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                await MainActor.run {
+                    guard manualToken == token else { return }
+                    manualTask = nil
+                    manualCandidate = nil
+                    manualErrorMessage = error.localizedDescription
+                    isManualExtracting = false
+                    HapticManager.warning()
+                }
+            }
+        }
+    }
+
+    private func addManualCandidateToReview() {
+        guard let manualCandidate else { return }
+        var candidate = manualCandidate
+        candidate.label = ""
+        candidates.append(candidate)
+        selectedIDs.insert(candidate.id)
+        HapticManager.success()
+        cancelManualSelection()
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+            state = .selecting
+        }
     }
 }
 
@@ -739,15 +1003,108 @@ struct ScanShimmer: View {
     }
 }
 
+struct ManualImageTapView: View {
+    let image: UIImage
+    let tapPoint: CGPoint?
+    let candidateBounds: CGRect?
+    let isProcessing: Bool
+    let onTapImagePoint: (CGPoint) -> Void
+
+    var body: some View {
+        GeometryReader { proxy in
+            let fit = imageFitScale(imageSize: image.size, containerSize: proxy.size)
+            let imageRect = CGRect(
+                x: fit.xOffset,
+                y: fit.yOffset,
+                width: image.size.width * fit.scale,
+                height: image.size.height * fit.scale
+            )
+
+            ZStack {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(Color.white.opacity(0.36))
+
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: imageRect.width, height: imageRect.height)
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .position(x: imageRect.midX, y: imageRect.midY)
+
+                if let candidateBounds {
+                    let rect = scaledBounds(candidateBounds, fit: fit)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(Color(red: 0.53, green: 0.78, blue: 0.70), lineWidth: 3)
+                        .background(Color(red: 0.53, green: 0.78, blue: 0.70).opacity(0.14))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .frame(width: rect.width, height: rect.height)
+                        .position(x: rect.midX, y: rect.midY)
+                }
+
+                if let tapPoint {
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 26, height: 26)
+                        .overlay(Circle().stroke(Color(red: 0.53, green: 0.78, blue: 0.70), lineWidth: 6))
+                        .shadow(color: .black.opacity(0.12), radius: 8, x: 0, y: 4)
+                        .position(
+                            x: tapPoint.x * fit.scale + fit.xOffset,
+                            y: tapPoint.y * fit.scale + fit.yOffset
+                        )
+                }
+
+                if isProcessing {
+                    ProgressView()
+                        .tint(DayStackTheme.ink)
+                        .padding(18)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(.white.opacity(0.76), lineWidth: 1))
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onEnded { value in
+                        guard !isProcessing, imageRect.contains(value.location) else { return }
+                        let point = CGPoint(
+                            x: (value.location.x - fit.xOffset) / fit.scale,
+                            y: (value.location.y - fit.yOffset) / fit.scale
+                        )
+                        onTapImagePoint(point)
+                    }
+            )
+        }
+    }
+
+    private func imageFitScale(imageSize: CGSize, containerSize: CGSize) -> (scale: CGFloat, xOffset: CGFloat, yOffset: CGFloat) {
+        let scale = min(containerSize.width / max(1, imageSize.width), containerSize.height / max(1, imageSize.height))
+        return (
+            scale,
+            (containerSize.width - imageSize.width * scale) / 2,
+            (containerSize.height - imageSize.height * scale) / 2
+        )
+    }
+
+    private func scaledBounds(_ bounds: CGRect, fit: (scale: CGFloat, xOffset: CGFloat, yOffset: CGFloat)) -> CGRect {
+        CGRect(
+            x: bounds.minX * fit.scale + fit.xOffset,
+            y: bounds.minY * fit.scale + fit.yOffset,
+            width: bounds.width * fit.scale,
+            height: bounds.height * fit.scale
+        )
+    }
+}
+
 struct CandidateReviewCard: View {
-    let candidate: StickerCandidate
+    @Binding var candidate: StickerCandidate
     let isSelected: Bool
     let color: Color
     let onTap: () -> Void
+    @FocusState private var isNameFieldFocused: Bool
 
     var body: some View {
-        Button(action: onTap) {
-            VStack(spacing: 8) {
+        VStack(spacing: 9) {
+            Button(action: onTap) {
                 ZStack(alignment: .topTrailing) {
                     Image(uiImage: candidate.image)
                         .resizable()
@@ -766,23 +1123,33 @@ struct CandidateReviewCard: View {
                             .offset(x: 6, y: -6)
                     }
                 }
-
-                Text(candidate.label)
-                    .font(.system(size: 13, weight: .heavy))
-                    .foregroundStyle(DayStackTheme.ink)
-                    .lineLimit(1)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(isSelected ? color.opacity(0.14) : .white.opacity(0.52))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(isSelected ? color.opacity(0.55) : .white.opacity(0.78), lineWidth: 1)
-            )
+            .buttonStyle(.plain)
+
+            TextField("이름을 정해주세요", text: $candidate.label)
+                .font(.system(size: 12, weight: .heavy))
+                .foregroundStyle(DayStackTheme.ink)
+                .multilineTextAlignment(.center)
+                .textInputAutocapitalization(.never)
+                .disableAutocorrection(true)
+                .submitLabel(.done)
+                .lineLimit(1)
+                .minimumScaleFactor(0.78)
+                .padding(.horizontal, 6)
+                .frame(height: 28)
+                .focused($isNameFieldFocused)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(isSelected ? color.opacity(0.14) : .white.opacity(0.52))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(isSelected ? color.opacity(0.55) : .white.opacity(0.78), lineWidth: 1)
+        )
         .buttonStyle(.plain)
+        .dayStackLiftedAboveKeyboard(when: isNameFieldFocused, clearance: 16)
     }
 }

@@ -75,9 +75,6 @@ final class StickerExtractionService {
         let result = postProcess(merged, imageSize: normalized.size)
         debugCandidates("ensemble", result)
 
-        guard !result.isEmpty else {
-            return [DemoStickerFactory.makeFallbackSticker(from: normalized)]
-        }
         return result
     }
 
@@ -230,16 +227,7 @@ final class DETRStickerExtractor {
         "rug"
     ]
 
-    private let ignoredLabels: Set<String> = [
-        "--", "banner", "blanket", "bridge", "cabinet", "ceiling", "counter", "curtain", "dining table", "dirt",
-        "door", "fence", "floor (other)", "floor (wood)", "grass", "gravel", "house", "light", "mirror", "mountain",
-        "net", "paper", "pavement", "platform", "playingfield", "railroad", "river", "road", "rock", "roof",
-        "rug", "sand", "sea", "shelf", "sky (other)", "snow", "stairs", "table", "tent", "towel",
-        "wall (brick)", "wall (other)", "wall (stone)", "wall (tile)", "wall (wood)", "water (other)", "window (blind)", "window (other)",
-        "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat", "traffic light", "fire hydrant",
-        "stop sign", "parking meter", "bench", "chair", "couch", "bed", "toilet", "tv", "laptop", "microwave",
-        "oven", "toaster", "sink", "refrigerator", "clock"
-    ]
+    private let ignoredLabels: Set<String> = ["--"]
 
     func extract(from image: UIImage) async throws -> [StickerCandidate] {
         try await Task.detached(priority: .userInitiated) {
@@ -399,10 +387,7 @@ final class DeepLabStickerExtractor {
         "cow", "dining table", "dog", "horse", "motorbike", "person", "potted plant", "sheep", "sofa", "train", "tv"
     ]
 
-    private let ignoredLabels: Set<String> = [
-        "background", "aeroplane", "bus", "car", "chair", "cow", "dining table", "horse", "motorbike",
-        "person", "sheep", "sofa", "train", "tv"
-    ]
+    private let ignoredLabels: Set<String> = ["background"]
 
     func extract(from image: UIImage) async throws -> [StickerCandidate] {
         try await Task.detached(priority: .userInitiated) {

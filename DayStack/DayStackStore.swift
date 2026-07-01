@@ -48,13 +48,12 @@ final class DayStackStore: ObservableObject {
             .sorted { $0.createdAt < $1.createdAt }
     }
 
-    func daySummaries() -> [DaySummary] {
-        let grouped = Dictionary(grouping: stickers, by: \.dayKey)
-        return grouped.compactMap { key, records in
-            guard let date = DayStackFormatters.dayKey.date(from: key) else { return nil }
-            return DaySummary(dayKey: key, date: date, count: records.count)
-        }
-        .sorted { $0.date > $1.date }
+    func searchStickers(matching query: String) -> [StickerRecord] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        return stickers
+            .filter { $0.label.localizedCaseInsensitiveContains(trimmed) }
+            .sorted { $0.createdAt > $1.createdAt }
     }
 
     func addCandidates(_ candidates: [StickerCandidate], to dayKey: String? = nil) {
@@ -65,20 +64,26 @@ final class DayStackStore: ObservableObject {
             let id = candidate.id
             guard let fileName = saveStickerImage(candidate.image, id: id) else { continue }
             let xOffset = xOffsets[index % xOffsets.count]
-            let yOffset = Double(index % 3) * 0.014
+            let yOffset = Double(index % 3) * 0.018
             let record = StickerRecord(
                 id: id,
                 dayKey: key,
                 label: candidate.label,
                 fileName: fileName,
                 createdAt: baseDate.addingTimeInterval(Double(index) * 0.012),
-                normalizedPosition: CodablePoint(x: min(max(0.22, 0.5 + xOffset), 0.78), y: 0.30 + yOffset),
+                normalizedPosition: CodablePoint(x: min(max(0.22, 0.5 + xOffset), 0.78), y: 0.90 - yOffset),
                 rotation: Double.random(in: -0.14...0.14),
                 scale: 1.0
             )
             stickers.append(record)
         }
         save()
+    }
+
+    func updateStickerLabel(id: UUID, label: String) {
+        guard let index = stickers.firstIndex(where: { $0.id == id }) else { return }
+        stickers[index].label = label
+        scheduleSave()
     }
 
     func updateStickerPose(id: UUID, normalizedPosition: CGPoint, rotation: CGFloat) {
@@ -126,39 +131,10 @@ final class DayStackStore: ObservableObject {
         save()
     }
 
-    func deleteDay(_ dayKey: String) {
-        let records = stickers(for: dayKey)
-        for record in records {
-            imageCache[record.fileName] = nil
-            try? fileManager.removeItem(at: stickerDirectory.appendingPathComponent(record.fileName))
-        }
-        stickers.removeAll { $0.dayKey == dayKey }
-        save()
-    }
-
     func renderedDayImageAsync(dayKey: String, size: CGSize = DayStackRenderSizing.exportSize) async -> UIImage {
         let payload = dayRenderPayload(for: dayKey)
         return await Task.detached(priority: .userInitiated) {
             DayImageRenderer.render(payload: payload, size: size)
-        }.value
-    }
-
-    func renderedDayImage(dayKey: String, size: CGSize = DayStackRenderSizing.exportSize) -> UIImage {
-        DayImageRenderer.render(payload: dayRenderPayload(for: dayKey), size: size)
-    }
-
-    func shareImageURL(for dayKey: String) async -> URL? {
-        let payload = dayRenderPayload(for: dayKey)
-        let url = documentDirectory.appendingPathComponent("DayStack-\(dayKey).png")
-        return await Task.detached(priority: .userInitiated) {
-            let image = DayImageRenderer.render(payload: payload)
-            guard let data = image.pngData() else { return nil }
-            do {
-                try data.write(to: url, options: [.atomic])
-                return url
-            } catch {
-                return nil
-            }
         }.value
     }
 

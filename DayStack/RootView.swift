@@ -33,6 +33,11 @@ struct RootView: View {
     @State private var isCameraPresented = false
     @State private var showCameraPermissionAlert = false
     @State private var addFlowPhoto: UIImage?
+    @State private var pendingRootCameraPhoto: UIImage?
+    @State private var isCalendarSearchActive = false
+    @State private var calendarSearchText = ""
+    @State private var keyboardHeight: CGFloat = 0
+    @FocusState private var isCalendarSearchFieldFocused: Bool
     #if DEBUG
     @State private var didRunDebugAutoSave = false
     #endif
@@ -93,12 +98,21 @@ struct RootView: View {
         .fullScreenCover(isPresented: $isCameraPresented) {
             CustomCameraView(
                 onCapture: { image in
+                    showSourcePicker = false
+                    pendingRootCameraPhoto = image.dayStackNormalized()
                     isCameraPresented = false
-                    addFlowPhoto = image.dayStackNormalized()
-                    isAddingSticker = true
                 },
                 onCancel: { isCameraPresented = false }
             )
+        }
+        .onChange(of: isCameraPresented) { _, isPresented in
+            guard !isPresented, let photo = pendingRootCameraPhoto else { return }
+            pendingRootCameraPhoto = nil
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 180_000_000)
+                addFlowPhoto = photo
+                isAddingSticker = true
+            }
         }
         .alert("카메라 권한이 필요합니다", isPresented: $showCameraPermissionAlert) {
             Button("설정 열기") {
@@ -118,10 +132,23 @@ struct RootView: View {
                 else { return }
                 await MainActor.run {
                     photoPickerItem = nil
+                    showSourcePicker = false
                     addFlowPhoto = rawImage.dayStackNormalized()
                     isAddingSticker = true
                 }
             }
+        }
+        .onChange(of: selectedTab) { _, tab in
+            showSourcePicker = false
+            if tab != .calendar {
+                closeCalendarSearch()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notification in
+            keyboardHeight = keyboardHeight(from: notification)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardHeight = 0
         }
         #if DEBUG
         .task {
@@ -153,15 +180,21 @@ struct RootView: View {
                 }
             )
         case .calendar:
-            CalendarView(topSafeInset: topSafeInset, bottomSafeInset: bottomSafeInset)
+            CalendarView(
+                topSafeInset: topSafeInset,
+                bottomSafeInset: bottomSafeInset,
+                isSearchActive: isCalendarSearchActive,
+                searchQuery: calendarSearchText
+            )
         }
     }
 
     private func bottomControls(bottomSafeInset: CGFloat) -> some View {
-        let bottomPad = DayStackLayout.bottomChromePadding(safeAreaBottom: bottomSafeInset)
+        let searchIsExpanded = selectedTab == .calendar && isCalendarSearchActive
+        let bottomPad = searchIsExpanded && keyboardHeight > 0 ? keyboardHeight + 12 : DayStackLayout.bottomChromePadding(safeAreaBottom: bottomSafeInset)
 
         return VStack(spacing: 12) {
-            if showSourcePicker {
+            if selectedTab == .today && showSourcePicker {
                 HStack {
                     Spacer()
                     VStack(spacing: 10) {
@@ -193,30 +226,107 @@ struct RootView: View {
             }
 
             HStack(alignment: .bottom) {
-                DayStackTabBar(selectedTab: $selectedTab)
-                Spacer()
-                Button {
-                    HapticManager.drop()
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                        showSourcePicker.toggle()
+                if searchIsExpanded {
+                    calendarSearchField
+                } else {
+                    DayStackTabBar(selectedTab: $selectedTab)
+                    Spacer()
+                    if selectedTab == .calendar {
+                        calendarSearchButton
+                    } else {
+                        addStickerButton
                     }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 28, weight: .regular))
-                        .foregroundStyle(.white)
-                        .rotationEffect(.degrees(showSourcePicker ? 45 : 0))
-                        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: showSourcePicker)
-                        .frame(width: 60, height: 60)
-                        .background(Color(red: 1.0, green: 0.67, blue: 0.74), in: Circle())
-                        .overlay(Circle().stroke(.white.opacity(0.55), lineWidth: 1))
-                        .shadow(color: Color(red: 0.62, green: 0.22, blue: 0.34).opacity(0.18), radius: 16, x: 0, y: 8)
                 }
-                .accessibilityLabel("스티커 추가")
             }
             .padding(.horizontal, 24)
             .padding(.bottom, bottomPad)
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.82), value: showSourcePicker)
+        .animation(.spring(response: 0.35, dampingFraction: 0.84), value: isCalendarSearchActive)
+        .animation(.spring(response: 0.28, dampingFraction: 0.92), value: keyboardHeight)
+    }
+
+    private var addStickerButton: some View {
+        Button {
+            HapticManager.drop()
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                showSourcePicker.toggle()
+            }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 28, weight: .regular))
+                .foregroundStyle(.white)
+                .rotationEffect(.degrees(showSourcePicker ? 45 : 0))
+                .animation(.spring(response: 0.3, dampingFraction: 0.7), value: showSourcePicker)
+                .frame(width: 60, height: 60)
+                .background(Color(red: 1.0, green: 0.67, blue: 0.74), in: Circle())
+                .overlay(Circle().stroke(.white.opacity(0.55), lineWidth: 1))
+                .shadow(color: Color(red: 0.62, green: 0.22, blue: 0.34).opacity(0.18), radius: 16, x: 0, y: 8)
+        }
+        .accessibilityLabel("스티커 추가")
+    }
+
+    private var calendarSearchButton: some View {
+        Button {
+            HapticManager.selectionChanged()
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                isCalendarSearchActive = true
+                showSourcePicker = false
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                isCalendarSearchFieldFocused = true
+            }
+        } label: {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 23, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 60, height: 60)
+                .background(Color(red: 0.53, green: 0.78, blue: 0.70), in: Circle())
+                .overlay(Circle().stroke(.white.opacity(0.55), lineWidth: 1))
+                .shadow(color: Color(red: 0.30, green: 0.56, blue: 0.48).opacity(0.18), radius: 16, x: 0, y: 8)
+        }
+        .accessibilityLabel("스티커 검색")
+    }
+
+    private var calendarSearchField: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(DayStackTheme.muted)
+
+            TextField("스티커 이름 검색", text: $calendarSearchText)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(DayStackTheme.ink)
+                .textInputAutocapitalization(.never)
+                .disableAutocorrection(true)
+                .submitLabel(.search)
+                .focused($isCalendarSearchFieldFocused)
+
+            Button {
+                HapticManager.softTap()
+                closeCalendarSearch()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 14, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(DayStackTheme.ink.opacity(0.72), in: Circle())
+            }
+            .accessibilityLabel("검색 닫기")
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 8)
+        .frame(maxWidth: .infinity)
+        .frame(height: 58)
+        .background(.ultraThinMaterial, in: Capsule())
+        .background(Color.white.opacity(0.74), in: Capsule())
+        .overlay(Capsule().stroke(DayStackTheme.glassStroke, lineWidth: 1))
+        .shadow(color: .black.opacity(0.10), radius: 16, x: 0, y: 8)
+        .transition(.asymmetric(
+            insertion: .scale(scale: 0.88, anchor: .trailing).combined(with: .opacity),
+            removal: .scale(scale: 0.88, anchor: .trailing).combined(with: .opacity)
+        ))
     }
 
     @MainActor
@@ -242,6 +352,22 @@ struct RootView: View {
             HapticManager.warning()
             showCameraPermissionAlert = true
         }
+    }
+
+    private func closeCalendarSearch() {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+            isCalendarSearchActive = false
+            calendarSearchText = ""
+            isCalendarSearchFieldFocused = false
+            keyboardHeight = 0
+        }
+    }
+
+    private func keyboardHeight(from notification: Notification) -> CGFloat {
+        guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else {
+            return 0
+        }
+        return max(0, UIScreen.main.bounds.height - frame.minY)
     }
 
     #if DEBUG
@@ -337,16 +463,15 @@ struct DayStackTabBar: View {
 }
 
 struct SettingsSheetView: View {
-    @State private var contentHeight: CGFloat = 440
-
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
             Image("AppPaperBackground")
                 .resizable()
                 .scaledToFill()
                 .ignoresSafeArea()
 
-            VStack(alignment: .leading, spacing: 20) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
                     HStack(alignment: .center, spacing: 14) {
                         Image(systemName: "square.stack.3d.up.fill")
                             .font(.system(size: 24, weight: .bold))
@@ -366,7 +491,7 @@ struct SettingsSheetView: View {
                         Spacer(minLength: 0)
                     }
 
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 0) {
                         SettingsRow(icon: "sparkles", title: "AI 분석", value: "기기 안에서 실행")
                         Divider().background(DayStackTheme.glassStroke)
                         SettingsRow(icon: "hand.draw.fill", title: "인터랙션", value: "드래그 + 기울기 중력")
@@ -387,21 +512,15 @@ struct SettingsSheetView: View {
                             .stroke(.white.opacity(0.7), lineWidth: 1)
                     )
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 28)
-                .padding(.bottom, 40)
+                .padding(.horizontal, 24)
+                .padding(.top, 120)
+                .padding(.bottom, 56)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    GeometryReader { proxy in
-                        Color.clear
-                            .onAppear { contentHeight = proxy.size.height }
-                            .onChange(of: proxy.size.height) { newValue in
-                                contentHeight = newValue
-                            }
-                    }
-                )
+            }
+            .scrollIndicators(.hidden)
         }
-        .presentationDetents([.height(contentHeight)])
+        .presentationDetents([.large])
+        .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
     }
 
@@ -427,7 +546,7 @@ struct SettingsRow: View {
                 .background(.white.opacity(0.58), in: Circle())
                 .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(title)
                     .font(.system(size: 15, weight: .heavy))
                     .foregroundStyle(DayStackTheme.ink)
@@ -438,6 +557,7 @@ struct SettingsRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .padding(.vertical, 8)
     }
 }
 

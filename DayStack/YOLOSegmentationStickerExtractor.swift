@@ -24,12 +24,7 @@ final class YOLOSegmentationStickerExtractor {
         "toaster", "sink", "refrigerator", "book", "clock", "vase", "scissors", "teddy bear", "hair drier", "toothbrush"
     ]
 
-    private let ignoredLabels: Set<String> = [
-        "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat",
-        "traffic light", "fire hydrant", "stop sign", "parking meter", "bench", "chair", "couch",
-        "bed", "dining table", "toilet", "sink", "refrigerator", "spoon", "fork", "knife",
-        "mouse", "remote", "keyboard"
-    ]
+    private let ignoredLabels: Set<String> = []
 
     func extract(from image: UIImage) async throws -> [StickerCandidate] {
         try await Task.detached(priority: .userInitiated) {
